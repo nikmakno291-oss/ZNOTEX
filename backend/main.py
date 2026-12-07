@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import secrets
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -18,13 +19,15 @@ DATA_DIR = ROOT / "data"
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "znotex.sqlite3"
 
-app = FastAPI(title="ZNOTEX API", version="0.1.0")
+app = FastAPI(title="ZNOTEX API", version="0.2.0")
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
 
 def connect_db() -> sqlite3.Connection:
-    db = sqlite3.connect(DB_PATH)
+    db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    db.execute("PRAGMA busy_timeout = 10000")
     return db
 
 
@@ -48,8 +51,54 @@ def init_db() -> None:
                 text TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS wallets (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0)
+            );
+            CREATE TABLE IF NOT EXISTS fom_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                amount INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                note TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS daily_claims (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                claim_date TEXT NOT NULL,
+                PRIMARY KEY(user_id, claim_date)
+            );
+            CREATE TABLE IF NOT EXISTS gift_catalog (
+                id INTEGER PRIMARY KEY,
+                code TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                emoji TEXT NOT NULL,
+                price INTEGER NOT NULL CHECK(price > 0),
+                redeem_value INTEGER NOT NULL CHECK(redeem_value >= 0),
+                rarity TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS user_gifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                gift_id INTEGER NOT NULL REFERENCES gift_catalog(id),
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                from_user_id INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts(owner_id);
+            CREATE INDEX IF NOT EXISTS idx_fom_transactions_user ON fom_transactions(user_id, id DESC);
         """)
-        db.execute("PRAGMA foreign_keys = ON")
+        gifts = [
+            (1, "spark", "Искра", "✨", 20, 14, "Обычный"),
+            (2, "coffee", "Кофе", "☕", 50, 35, "Обычный"),
+            (3, "planet", "Планета", "🪐", 120, 84, "Редкий"),
+            (4, "crown", "Корона", "👑", 300, 210, "Легендарный"),
+        ]
+        db.executemany(
+            """INSERT OR IGNORE INTO gift_catalog
+               (id, code, title, emoji, price, redeem_value, rarity)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            gifts,
+        )
 
 
 @app.on_event("startup")
@@ -89,10 +138,13 @@ def user_for_token(token: str):
         ).fetchone()
 
 
-def bearer_token(authorization: Optional[str]) -> str:
+def current_user(authorization: Optional[str]):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Требуется авторизация")
-    return authorization[7:].strip()
+    user = user_for_token(authorization[7:].strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="Сессия не найдена")
+    return user
 
 
 class Credentials(BaseModel):
@@ -104,6 +156,36 @@ class MessageInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class TransferInput(BaseModel):
+    username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+    amount: int = Field(gt=0, le=10000)
+
+
+class GiftActionInput(BaseModel):
+    gift_instance_id: int = Field(gt=0)
+
+
+class GiftSendInput(BaseModel):
+    gift_instance_id: int = Field(gt=0)
+    username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+
+
+def wallet_balance(db: sqlite3.Connection, user_id: int) -> int:
+    row = db.execute("SELECT balance FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
+    return int(row["balance"]) if row else 0
+
+
+def add_fom(db: sqlite3.Connection, user_id: int, amount: int, kind: str, note: str) -> None:
+    db.execute(
+        "UPDATE wallets SET balance = balance + ? WHERE user_id = ?",
+        (amount, user_id),
+    )
+    db.execute(
+        "INSERT INTO fom_transactions (user_id, amount, kind, note) VALUES (?, ?, ?, ?)",
+        (user_id, amount, kind, note),
+    )
+
+
 @app.get("/")
 def home():
     return FileResponse(FRONTEND / "index.html")
@@ -111,7 +193,7 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "ZNOTEX", "version": "0.1.0"}
+    return {"ok": True, "service": "ZNOTEX", "version": "0.2.0"}
 
 
 @app.post("/api/register")
@@ -124,6 +206,11 @@ def register(data: Credentials):
                 (data.username, password_hash),
             )
             user_id = cursor.lastrowid
+            db.execute("INSERT INTO wallets (user_id, balance) VALUES (?, 100)", (user_id,))
+            db.execute(
+                "INSERT INTO fom_transactions (user_id, amount, kind, note) VALUES (?, 100, 'welcome', 'Стартовый бонус')",
+                (user_id,),
+            )
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="Это имя пользователя уже занято")
 
@@ -152,14 +239,13 @@ def login(data: Credentials):
             "INSERT INTO sessions (token_hash, user_id) VALUES (?, ?)",
             (token_digest(token), user["id"]),
         )
+        db.execute("INSERT OR IGNORE INTO wallets (user_id, balance) VALUES (?, 0)", (user["id"],))
     return {"token": token, "user": {"id": user["id"], "username": user["username"]}}
 
 
 @app.get("/api/me")
 def me(authorization: Optional[str] = Header(default=None)):
-    user = user_for_token(bearer_token(authorization))
-    if not user:
-        raise HTTPException(status_code=401, detail="Сессия не найдена")
+    user = current_user(authorization)
     return {"id": user["id"], "username": user["username"]}
 
 
@@ -176,13 +262,14 @@ def get_messages():
 
 @app.post("/api/messages")
 def send_message(data: MessageInput, authorization: Optional[str] = Header(default=None)):
-    user = user_for_token(bearer_token(authorization))
-    if not user:
-        raise HTTPException(status_code=401, detail="Сессия не найдена")
+    user = current_user(authorization)
+    text = data.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
     with connect_db() as db:
         cursor = db.execute(
             "INSERT INTO messages (user_id, text) VALUES (?, ?)",
-            (user["id"], data.text.strip()),
+            (user["id"], text),
         )
         row = db.execute(
             """SELECT messages.id, users.username, messages.text, messages.created_at
@@ -191,6 +278,157 @@ def send_message(data: MessageInput, authorization: Optional[str] = Header(defau
             (cursor.lastrowid,),
         ).fetchone()
     return dict(row)
+
+
+@app.get("/api/economy/wallet")
+def get_wallet(authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        db.execute("INSERT OR IGNORE INTO wallets (user_id, balance) VALUES (?, 0)", (user["id"],))
+        balance = wallet_balance(db, user["id"])
+        transactions = db.execute(
+            """SELECT amount, kind, note, created_at FROM fom_transactions
+               WHERE user_id = ? ORDER BY id DESC LIMIT 8""",
+            (user["id"],),
+        ).fetchall()
+    return {"currency": "FOM", "balance": balance, "transactions": [dict(row) for row in transactions]}
+
+
+@app.post("/api/economy/daily")
+def claim_daily(authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    today = datetime.now(timezone.utc).date().isoformat()
+    with connect_db() as db:
+        try:
+            db.execute(
+                "INSERT INTO daily_claims (user_id, claim_date) VALUES (?, ?)",
+                (user["id"], today),
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="Ежедневный бонус уже получен. Возвращайся завтра!")
+        add_fom(db, user["id"], 10, "daily", "Ежедневный бонус")
+        balance = wallet_balance(db, user["id"])
+    return {"ok": True, "received": 10, "balance": balance}
+
+
+@app.post("/api/economy/transfer")
+def transfer_fom(data: TransferInput, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    if data.username.lower() == user["username"].lower():
+        raise HTTPException(status_code=400, detail="Нельзя переводить FOM самому себе")
+    with connect_db() as db:
+        recipient = db.execute(
+            "SELECT id, username FROM users WHERE username = ? COLLATE NOCASE",
+            (data.username,),
+        ).fetchone()
+        if not recipient:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        db.execute("INSERT OR IGNORE INTO wallets (user_id, balance) VALUES (?, 0)", (recipient["id"],))
+        changed = db.execute(
+            "UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND balance >= ?",
+            (data.amount, user["id"], data.amount),
+        ).rowcount
+        if not changed:
+            raise HTTPException(status_code=400, detail="Недостаточно FOM")
+        db.execute(
+            "INSERT INTO fom_transactions (user_id, amount, kind, note) VALUES (?, ?, 'transfer_out', ?)",
+            (user["id"], -data.amount, f"Перевод пользователю @{recipient['username']}"),
+        )
+        add_fom(db, recipient["id"], data.amount, "transfer_in", f"Перевод от @{user['username']}")
+        balance = wallet_balance(db, user["id"])
+    return {"ok": True, "balance": balance}
+
+
+@app.get("/api/gifts/catalog")
+def gifts_catalog():
+    with connect_db() as db:
+        rows = db.execute(
+            "SELECT id, code, title, emoji, price, redeem_value, rarity FROM gift_catalog ORDER BY price"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.get("/api/gifts/inventory")
+def gifts_inventory(authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        rows = db.execute(
+            """SELECT ug.id AS instance_id, gc.title, gc.emoji, gc.rarity, gc.redeem_value,
+                      ug.created_at, sender.username AS from_username
+               FROM user_gifts ug JOIN gift_catalog gc ON gc.id = ug.gift_id
+               LEFT JOIN users sender ON sender.id = ug.from_user_id
+               WHERE ug.owner_id = ? ORDER BY ug.id DESC""",
+            (user["id"],),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/gifts/buy/{gift_id}")
+def buy_gift(gift_id: int, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        gift = db.execute("SELECT * FROM gift_catalog WHERE id = ?", (gift_id,)).fetchone()
+        if not gift:
+            raise HTTPException(status_code=404, detail="Подарок не найден")
+        changed = db.execute(
+            "UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND balance >= ?",
+            (gift["price"], user["id"], gift["price"]),
+        ).rowcount
+        if not changed:
+            raise HTTPException(status_code=400, detail="Недостаточно FOM")
+        db.execute(
+            "INSERT INTO fom_transactions (user_id, amount, kind, note) VALUES (?, ?, 'gift_buy', ?)",
+            (user["id"], -gift["price"], f"Покупка подарка: {gift['title']}"),
+        )
+        db.execute(
+            "INSERT INTO user_gifts (gift_id, owner_id, from_user_id) VALUES (?, ?, ?)",
+            (gift_id, user["id"], user["id"]),
+        )
+        balance = wallet_balance(db, user["id"])
+    return {"ok": True, "balance": balance, "message": "Подарок добавлен в коллекцию"}
+
+
+@app.post("/api/gifts/send")
+def send_gift(data: GiftSendInput, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        recipient = db.execute(
+            "SELECT id, username FROM users WHERE username = ? COLLATE NOCASE",
+            (data.username,),
+        ).fetchone()
+        if not recipient:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        if recipient["id"] == user["id"]:
+            raise HTTPException(status_code=400, detail="Нельзя отправить подарок самому себе")
+        gift = db.execute(
+            "SELECT id FROM user_gifts WHERE id = ? AND owner_id = ?",
+            (data.gift_instance_id, user["id"]),
+        ).fetchone()
+        if not gift:
+            raise HTTPException(status_code=404, detail="Подарок не найден в твоей коллекции")
+        db.execute(
+            "UPDATE user_gifts SET owner_id = ?, from_user_id = ? WHERE id = ?",
+            (recipient["id"], user["id"], data.gift_instance_id),
+        )
+    return {"ok": True, "message": f"Подарок отправлен пользователю @{recipient['username']}"}
+
+
+@app.post("/api/gifts/redeem")
+def redeem_gift(data: GiftActionInput, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        row = db.execute(
+            """SELECT ug.id, gc.title, gc.redeem_value FROM user_gifts ug
+               JOIN gift_catalog gc ON gc.id = ug.gift_id
+               WHERE ug.id = ? AND ug.owner_id = ?""",
+            (data.gift_instance_id, user["id"]),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Подарок не найден в твоей коллекции")
+        db.execute("DELETE FROM user_gifts WHERE id = ?", (data.gift_instance_id,))
+        add_fom(db, user["id"], row["redeem_value"], "gift_redeem", f"Обмен подарка «{row['title']}» на FOM")
+        balance = wallet_balance(db, user["id"])
+    return {"ok": True, "received": row["redeem_value"], "balance": balance}
 
 
 @app.websocket("/ws")
