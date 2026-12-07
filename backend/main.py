@@ -19,7 +19,7 @@ DATA_DIR = ROOT / "data"
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "znotex.sqlite3"
 
-app = FastAPI(title="ZNOTEX API", version="0.2.0")
+app = FastAPI(title="ZNOTEX API", version="0.1.0")
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
 
@@ -213,7 +213,7 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "ZNOTEX", "version": "0.2.0"}
+    return {"ok": True, "service": "ZNOTEX", "version": "0.1.0"}
 
 
 @app.post("/api/register")
