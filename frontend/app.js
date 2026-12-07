@@ -135,7 +135,8 @@ function renderShop() {
     card.className = "gift-card";
     const icon = document.createElement("div");
     icon.className = "gift-icon";
-    icon.textContent = gift.emoji;
+    icon.classList.add("gift-art", `gift-art-${gift.code || "default"}`);
+    icon.setAttribute("aria-hidden", "true");
     const title = document.createElement("strong");
     title.textContent = gift.title;
     const rarity = document.createElement("small");
@@ -175,7 +176,11 @@ async function renderCollection() {
     row.className = "inventory-item";
     const info = document.createElement("div");
     const name = document.createElement("strong");
-    name.textContent = `${gift.emoji} ${gift.title}`;
+    name.textContent = gift.title;
+    const mark = document.createElement("span");
+    mark.className = `gift-mini-icon gift-art-${gift.code || "default"}`;
+    mark.setAttribute("aria-hidden", "true");
+    name.prepend(mark);
     const detail = document.createElement("small");
     detail.textContent = `${gift.rarity} · обмен: ${gift.redeem_value} FOM`;
     info.append(name, detail);
