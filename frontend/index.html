@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d18">
+  <title>ZNOTEX — Messenger</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="brand-panel">
+      <div class="logo">Z<span>N</span></div>
+      <p class="eyebrow">YOUR SPACE TO TALK</p>
+      <h1>Общение<br><span>без границ.</span></h1>
+      <p class="muted">ZNOTEX — новый мессенджер. Создай аккаунт и отправь первое сообщение.</p>
+      <div class="signal"><i></i> Сервис запущен</div>
+    </section>
+
+    <section class="app-panel">
+      <div class="topline"><span class="brand-small">ZNOTEX</span><span class="version">PREVIEW 0.1</span></div>
+      <div id="auth" class="auth-card">
+        <div class="tabs">
+          <button class="tab active" data-mode="login">Войти</button>
+          <button class="tab" data-mode="register">Регистрация</button>
+        </div>
+        <h2 id="form-title">С возвращением</h2>
+        <p class="muted" id="form-subtitle">Войди, чтобы открыть свои сообщения.</p>
+        <form id="auth-form">
+          <label>Имя пользователя<input id="username" autocomplete="username" minlength="3" maxlength="24" required placeholder="например, znotex_user"></label>
+          <label>Пароль<input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="Минимум 8 символов"></label>
+          <button class="primary" type="submit" id="submit-auth">Продолжить <span>→</span></button>
+        </form>
+        <p id="auth-error" class="error" role="status"></p>
+      </div>
+
+      <div id="chat" class="chat-card hidden">
+        <header class="chat-head"><div><span class="eyebrow">ОБЩИЙ ЧАТ</span><h2>Сообщения</h2></div><button id="logout" class="quiet">Выйти</button></header>
+        <div id="messages" class="messages"></div>
+        <form id="message-form" class="composer"><input id="message-text" maxlength="4000" placeholder="Написать сообщение..." required><button class="send" aria-label="Отправить">↑</button></form>
+        <p class="muted tiny">Первая тестовая версия ZNOTEX</p>
+      </div>
+      <footer>© 2026 ZNOTEX PROJECT</footer>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
