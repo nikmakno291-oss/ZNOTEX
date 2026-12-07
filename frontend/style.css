@@ -37,3 +37,57 @@
 .dialog-panel .messages{height:190px;border:0;padding:5px}
 .message.own{background:#173657}
 @media(max-width:560px){.messenger-layout{grid-template-columns:115px minmax(0,1fr);gap:6px}.chat-sidebar{padding:6px}.dialog-panel{padding:7px}.chat-list-info small{max-width:65px}.user-search button{display:none}.dialog-panel .messages{height:220px}}
+
+
+/* ZNOTEX motion identity — CSS artwork instead of emoji icons */
+:root{color-scheme:dark;--blue:#4b9cff;--cyan:#68dcff;--panel:#0b1525}
+body{position:relative;isolation:isolate;overflow-x:hidden;background:radial-gradient(ellipse at 12% 12%,#123b70 0,transparent 34%),radial-gradient(ellipse at 88% 78%,#102e56 0,transparent 32%),#060a12}
+body:before,body:after{content:"";position:fixed;z-index:-1;pointer-events:none;border-radius:50%;filter:blur(2px)}
+body:before{width:360px;height:360px;top:-150px;right:8%;border:1px solid #3d8de755;box-shadow:0 0 80px #2576d522,inset 0 0 80px #2576d511;animation:float-orb 14s ease-in-out infinite}
+body:after{width:240px;height:240px;bottom:-110px;left:8%;border:1px solid #55c9ff33;box-shadow:0 0 90px #2576d522;animation:float-orb 18s ease-in-out infinite reverse}
+.shell{animation:shell-enter .8s cubic-bezier(.2,.8,.2,1) both;backdrop-filter:blur(18px)}
+.brand-panel{background:linear-gradient(145deg,#102747dd,#0a1425ee)}
+.brand-panel:before{content:"";position:absolute;width:220px;height:220px;right:-70px;top:12%;border:1px solid #4b9cff55;border-radius:50%;box-shadow:0 0 0 22px #4b9cff0b,0 0 0 48px #4b9cff08;animation:orbit-pulse 7s ease-in-out infinite}
+.brand-panel:after{animation:orbit-pulse 9s ease-in-out infinite reverse}
+.logo{display:flex;align-items:center;gap:12px;letter-spacing:2px;font-size:27px}
+.logo-mark{width:27px;height:27px;display:inline-block;border:2px solid #65b7ff;border-radius:9px;transform:rotate(45deg);position:relative;box-shadow:0 0 22px #399bff66;animation:mark-turn 12s linear infinite}
+.logo-mark:after{content:"";position:absolute;inset:6px;border-radius:3px;background:linear-gradient(135deg,#75d7ff,#2878e7)}
+.brand-panel h1 span{background:linear-gradient(90deg,#5aa8ff,#8ce4ff);background-clip:text;-webkit-background-clip:text;color:transparent}
+.signal i{animation:signal-pulse 2s ease-in-out infinite}
+.auth-card,.chat-card{animation:content-enter .55s .12s both}
+input,button{transition:border-color .2s,background .2s,transform .2s,box-shadow .2s}
+button:hover{filter:brightness(1.12)}
+.primary:hover,.gift-action:hover,.daily-button:hover,.send:hover{transform:translateY(-2px);box-shadow:0 10px 28px #2679df44}
+.tab.active,.economy-tab.active{box-shadow:inset 0 0 0 1px #4b9cff33,0 4px 18px #2679df22}
+.chat-sidebar,.dialog-panel,.economy,.auth-card{box-shadow:0 14px 35px #0002}
+.chat-list-item,.search-result,.message,.gift-card,.inventory-item{animation:content-enter .3s ease both}
+.message{transform-origin:bottom}
+.gift-card{position:relative;overflow:hidden;transition:transform .25s,border-color .25s,box-shadow .25s}
+.gift-card:before{content:"";position:absolute;inset:-80% -30%;background:linear-gradient(110deg,transparent 42%,#ffffff0b 50%,transparent 58%);transform:translateX(-60%) rotate(12deg);transition:transform .7s}
+.gift-card:hover{transform:translateY(-5px);border-color:#4b9cff88;box-shadow:0 12px 26px #0004}
+.gift-card:hover:before{transform:translateX(60%) rotate(12deg)}
+.gift-icon,.gift-art{width:48px;height:48px;display:grid;place-items:center;position:relative}
+.gift-art:before{content:"";width:25px;height:25px;border:2px solid #85caff;border-radius:7px;background:linear-gradient(145deg,#3c9eff,#174b91);box-shadow:0 0 20px #399bff55;transform:rotate(45deg);animation:gift-float 3s ease-in-out infinite}
+.gift-art:after{content:"";position:absolute;width:34px;height:8px;border:1px solid #a9e4ff;border-radius:4px;background:#286fc2;box-shadow:0 0 12px #399bff66}
+.gift-art-coffee:before{border-radius:50% 50% 8px 8px;background:linear-gradient(#8edcff,#2868ae)}
+.gift-art-planet:before{border-radius:50%;background:radial-gradient(circle at 35% 30%,#c5f3ff,#3d8ee9 45%,#153d78 75%)}
+.gift-art-crown:before{clip-path:polygon(0 75%,8% 20%,34% 48%,50% 5%,68% 48%,94% 20%,100% 75%,90% 100%,10% 100%);border:0;border-radius:0;background:linear-gradient(135deg,#ffe49a,#d58a2e);transform:none}
+.gift-art-spark:before{clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%);border:0;border-radius:0;background:linear-gradient(135deg,#c5f3ff,#318cf0);transform:none}
+.gift-mini-icon{display:inline-grid;vertical-align:middle;width:18px;height:18px;margin-right:8px;place-items:center;position:relative}
+.gift-mini-icon:before{content:"";width:11px;height:11px;border:1px solid #8bd4ff;border-radius:3px;background:linear-gradient(135deg,#65cfff,#2769c4);transform:rotate(45deg)}
+.gift-mini-icon.gift-art-crown:before{border:0;border-radius:0;transform:none;clip-path:polygon(0 75%,8% 20%,34% 48%,50% 5%,68% 48%,94% 20%,100% 75%,90% 100%,10% 100%);background:linear-gradient(135deg,#ffe49a,#d58a2e)}
+.gift-mini-icon.gift-art-planet:before{border-radius:50%}
+.gift-mini-icon.gift-art-spark:before{border:0;border-radius:0;transform:none;clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%)}
+.empty-orbit{width:56px;height:56px;border:1px solid #4b9cff77;border-radius:50%;display:grid;place-items:center;position:relative;box-shadow:0 0 28px #399bff22;animation:orbit-pulse 4s ease-in-out infinite}
+.empty-orbit:before,.empty-orbit:after{content:"";position:absolute;border:1px solid #62caff88;border-radius:50%;inset:8px;transform:rotate(55deg) scaleX(1.7)}
+.empty-orbit:after{inset:20px;background:#73d5ff;box-shadow:0 0 15px #73d5ff}
+.empty-orbit i{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;top:3px;right:8px;box-shadow:0 0 10px #fff}
+@keyframes shell-enter{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes content-enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes float-orb{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(-24px,28px,0)}}
+@keyframes orbit-pulse{0%,100%{opacity:.55;scale:.96}50%{opacity:1;scale:1.04}}
+@keyframes signal-pulse{0%,100%{box-shadow:0 0 5px #42d69b}50%{box-shadow:0 0 16px #42d69b}}
+@keyframes mark-turn{to{transform:rotate(405deg)}}
+@keyframes gift-float{0%,100%{translate:0 0}50%{translate:0 -4px}}
+@media(max-width:760px){body:before{right:-180px}body:after{left:-100px}.brand-panel:before{display:none}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
