@@ -3,6 +3,9 @@ let mode = "login";
 let token = localStorage.getItem("znotex_token");
 let economyView = "shop";
 let catalog = [];
+let activeChatId = null;
+let currentUserId = null;
+let chatRefreshTimer = null;
 
 document.querySelectorAll(".tab").forEach((button) => {
   button.addEventListener("click", () => {
@@ -50,29 +53,64 @@ function renderMessages(items) {
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "Пока сообщений нет. Начни общение!";
-    box.append(empty);
-    return;
+    empty.textContent = "Здесь пока пусто. Напиши первое сообщение!";
+    box.append(empty); return;
   }
   items.forEach((item) => {
     const card = document.createElement("article");
-    card.className = "message";
+    card.className = "message" + (item.sender_id === currentUserId ? " own" : "");
     const author = document.createElement("strong");
-    author.textContent = item.username;
-    const body = document.createElement("p");
-    body.textContent = item.text;
-    const time = document.createElement("time");
-    time.textContent = new Date(item.created_at + "Z").toLocaleString();
-    card.append(author, body, time);
-    box.append(card);
+    author.textContent = item.sender_id === currentUserId ? "Ты" : item.username;
+    const body = document.createElement("p"); body.textContent = item.text;
+    const time = document.createElement("time"); time.textContent = new Date(item.created_at + "Z").toLocaleString();
+    card.append(author, body, time); box.append(card);
   });
   box.scrollTop = box.scrollHeight;
 }
 
-async function refreshMessages() {
-  renderMessages(await api("/api/messages"));
+async function refreshChats() {
+  const chats = await api("/api/chats");
+  const box = $("chat-list"); box.replaceChildren();
+  if (!chats.length) { const empty = document.createElement('p'); empty.className = 'sidebar-empty'; empty.textContent = 'Диалогов пока нет'; box.append(empty); }
+  chats.forEach((chat) => {
+    const button = document.createElement('button');
+    button.className = 'chat-list-item' + (chat.id === activeChatId ? ' selected' : '');
+    const avatar = document.createElement('span'); avatar.className = 'chat-avatar'; avatar.textContent = chat.username.slice(0,1).toUpperCase();
+    const info = document.createElement('span'); info.className = 'chat-list-info';
+    const name = document.createElement('strong'); name.textContent = chat.username;
+    const last = document.createElement('small'); last.textContent = chat.last_message || 'Начните общение';
+    info.append(name,last); button.append(avatar,info);
+    button.addEventListener('click', () => openChat(chat.id, chat.username)); box.append(button);
+  });
 }
 
+async function openChat(chatId, username) {
+  activeChatId = chatId;
+  $("dialog-placeholder").classList.add("hidden"); $("dialog-active").classList.remove("hidden");
+  $("dialog-username").textContent = "@" + username;
+  await refreshDirectMessages(); await refreshChats();
+}
+
+async function refreshDirectMessages() {
+  if (!activeChatId) return;
+  const items = await api("/api/chats/" + activeChatId + "/messages"); renderMessages(items);
+}
+
+async function searchUsers(query) {
+  const box = $("user-results"); box.replaceChildren();
+  if (query.trim().length < 2) return;
+  const users = await api("/api/users/search?q=" + encodeURIComponent(query.trim()));
+  users.forEach((user) => {
+    const button = document.createElement('button'); button.className = 'search-result'; button.textContent = '＋  @' + user.username;
+    button.addEventListener('click', async () => {
+      try {
+        const chat = await api("/api/chats", { method: "POST", body: JSON.stringify({ username: user.username }) });
+        $("user-search").value = ""; box.replaceChildren(); await refreshChats(); await openChat(chat.id, chat.username);
+      } catch (error) { setStatus(error.message, true); }
+    }); box.append(button);
+  });
+  if (!users.length) { const empty = document.createElement('p'); empty.className = 'sidebar-empty'; empty.textContent = 'Никого не найдено'; box.append(empty); }
+}
 async function refreshWallet() {
   const wallet = await api("/api/economy/wallet");
   $("balance").textContent = wallet.balance.toLocaleString("ru-RU");
@@ -230,8 +268,11 @@ async function showChat() {
     await api("/api/me");
     $("auth").classList.add("hidden");
     $("chat").classList.remove("hidden");
-    await Promise.all([refreshMessages(), refreshWallet(), loadCatalog()]);
+    currentUserId = (await api("/api/me")).id;
+    await Promise.all([refreshChats(), refreshWallet(), loadCatalog()]);
     await switchEconomyView(economyView);
+    if (chatRefreshTimer) clearInterval(chatRefreshTimer);
+    chatRefreshTimer = setInterval(async () => { try { await refreshChats(); await refreshDirectMessages(); } catch {} }, 4000);
   } catch {
     token = null;
     localStorage.removeItem("znotex_token");
@@ -246,17 +287,24 @@ $("message-form").addEventListener("submit", async (event) => {
   const text = input.value.trim();
   if (!text) return;
   try {
-    await api("/api/messages", { method: "POST", body: JSON.stringify({ text }) });
+    if (!activeChatId) return;
+    await api("/api/chats/" + activeChatId + "/messages", { method: "POST", body: JSON.stringify({ text }) });
     input.value = "";
-    await refreshMessages();
+    await refreshDirectMessages(); await refreshChats();
   } catch (error) { alert(error.message); }
 });
 
 $("logout").addEventListener("click", () => {
   token = null;
+  activeChatId = null;
+  if (chatRefreshTimer) clearInterval(chatRefreshTimer);
   localStorage.removeItem("znotex_token");
   $("chat").classList.add("hidden");
   $("auth").classList.remove("hidden");
 });
 
+$("user-search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try { await searchUsers($("user-search").value); } catch (error) { setStatus(error.message, true); }
+});
 if (token) showChat();
