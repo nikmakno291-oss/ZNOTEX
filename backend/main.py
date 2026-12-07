@@ -51,6 +51,22 @@ def init_db() -> None:
                 text TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS direct_chats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_low, user_high),
+                CHECK(user_low < user_high)
+            );
+            CREATE TABLE IF NOT EXISTS direct_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL REFERENCES direct_chats(id) ON DELETE CASCADE,
+                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 4000),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_direct_messages_chat ON direct_messages(chat_id, id);
             CREATE TABLE IF NOT EXISTS wallets (
                 user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                 balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0)
@@ -154,6 +170,10 @@ class Credentials(BaseModel):
 
 class MessageInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+
+
+class DirectChatInput(BaseModel):
+    username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
 
 
 class TransferInput(BaseModel):
@@ -279,6 +299,108 @@ def send_message(data: MessageInput, authorization: Optional[str] = Header(defau
         ).fetchone()
     return dict(row)
 
+
+
+@app.get("/api/users/search")
+def search_users(q: str = "", authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    query = q.strip()
+    if len(query) < 2:
+        return []
+    with connect_db() as db:
+        rows = db.execute(
+            """SELECT id, username FROM users
+               WHERE id != ? AND username LIKE ? ESCAPE '\\'
+               ORDER BY username COLLATE NOCASE LIMIT 20""",
+            (user["id"], "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.get("/api/chats")
+def list_direct_chats(authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        rows = db.execute(
+            """SELECT c.id, other.id AS user_id, other.username,
+                      (SELECT text FROM direct_messages dm WHERE dm.chat_id = c.id ORDER BY dm.id DESC LIMIT 1) AS last_message,
+                      (SELECT created_at FROM direct_messages dm WHERE dm.chat_id = c.id ORDER BY dm.id DESC LIMIT 1) AS last_message_at
+               FROM direct_chats c
+               JOIN users other ON other.id = CASE WHEN c.user_low = ? THEN c.user_high ELSE c.user_low END
+               WHERE c.user_low = ? OR c.user_high = ?
+               ORDER BY COALESCE(last_message_at, c.created_at) DESC""",
+            (user["id"], user["id"], user["id"]),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/chats")
+def create_direct_chat(data: DirectChatInput, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        other = db.execute(
+            "SELECT id, username FROM users WHERE username = ? COLLATE NOCASE",
+            (data.username,),
+        ).fetchone()
+        if not other:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        if other["id"] == user["id"]:
+            raise HTTPException(status_code=400, detail="Нельзя создать чат с самим собой")
+        low, high = sorted((user["id"], other["id"]))
+        db.execute(
+            "INSERT OR IGNORE INTO direct_chats (user_low, user_high) VALUES (?, ?)",
+            (low, high),
+        )
+        chat = db.execute(
+            "SELECT id FROM direct_chats WHERE user_low = ? AND user_high = ?",
+            (low, high),
+        ).fetchone()
+    return {"id": chat["id"], "username": other["username"]}
+
+
+def ensure_chat_member(db: sqlite3.Connection, chat_id: int, user_id: int):
+    chat = db.execute(
+        "SELECT id FROM direct_chats WHERE id = ? AND (user_low = ? OR user_high = ?)",
+        (chat_id, user_id, user_id),
+    ).fetchone()
+    if not chat:
+        raise HTTPException(status_code=404, detail="Чат не найден")
+    return chat
+
+
+@app.get("/api/chats/{chat_id}/messages")
+def get_direct_messages(chat_id: int, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    with connect_db() as db:
+        ensure_chat_member(db, chat_id, user["id"])
+        rows = db.execute(
+            """SELECT dm.id, u.username, dm.sender_id, dm.text, dm.created_at
+               FROM direct_messages dm JOIN users u ON u.id = dm.sender_id
+               WHERE dm.chat_id = ? ORDER BY dm.id DESC LIMIT 100""",
+            (chat_id,),
+        ).fetchall()
+    return [dict(row) for row in reversed(rows)]
+
+
+@app.post("/api/chats/{chat_id}/messages")
+def send_direct_message(chat_id: int, data: MessageInput, authorization: Optional[str] = Header(default=None)):
+    user = current_user(authorization)
+    message_text = data.text.strip()
+    if not message_text:
+        raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
+    with connect_db() as db:
+        ensure_chat_member(db, chat_id, user["id"])
+        cursor = db.execute(
+            "INSERT INTO direct_messages (chat_id, sender_id, text) VALUES (?, ?, ?)",
+            (chat_id, user["id"], message_text),
+        )
+        row = db.execute(
+            """SELECT dm.id, u.username, dm.sender_id, dm.text, dm.created_at
+               FROM direct_messages dm JOIN users u ON u.id = dm.sender_id
+               WHERE dm.id = ?""",
+            (cursor.lastrowid,),
+        ).fetchone()
+    return dict(row)
 
 @app.get("/api/economy/wallet")
 def get_wallet(authorization: Optional[str] = Header(default=None)):
