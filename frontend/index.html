@@ -10,15 +10,15 @@
 <body>
   <main class="shell">
     <section class="brand-panel">
-      <div class="logo">Z<span>N</span></div>
+      <div class="logo">ZN<span>✦</span></div>
       <p class="eyebrow">YOUR SPACE TO TALK</p>
       <h1>Общение<br><span>без границ.</span></h1>
-      <p class="muted">ZNOTEX — новый мессенджер. Создай аккаунт и отправь первое сообщение.</p>
+      <p class="muted">ZNOTEX — новый мессенджер с собственной валютой и подарками.</p>
       <div class="signal"><i></i> Сервис запущен</div>
     </section>
 
     <section class="app-panel">
-      <div class="topline"><span class="brand-small">ZNOTEX</span><span class="version">PREVIEW 0.1</span></div>
+      <div class="topline"><span class="brand-small">ZNOTEX</span><span class="version">PREVIEW 0.2</span></div>
       <div id="auth" class="auth-card">
         <div class="tabs">
           <button class="tab active" data-mode="login">Войти</button>
@@ -38,7 +38,21 @@
         <header class="chat-head"><div><span class="eyebrow">ОБЩИЙ ЧАТ</span><h2>Сообщения</h2></div><button id="logout" class="quiet">Выйти</button></header>
         <div id="messages" class="messages"></div>
         <form id="message-form" class="composer"><input id="message-text" maxlength="4000" placeholder="Написать сообщение..." required><button class="send" aria-label="Отправить">↑</button></form>
-        <p class="muted tiny">Первая тестовая версия ZNOTEX</p>
+
+        <section class="economy">
+          <div class="wallet-head">
+            <div><span class="eyebrow">ТВОЙ КОШЕЛЁК</span><div class="balance"><span id="balance">0</span> <small>FOM</small></div></div>
+            <button id="daily" class="daily-button">🎁 Забрать +10</button>
+          </div>
+          <div class="economy-tabs">
+            <button class="economy-tab active" data-view="shop">Магазин</button>
+            <button class="economy-tab" data-view="collection">Коллекция</button>
+            <button class="economy-tab" data-view="transfer">Перевод FOM</button>
+          </div>
+          <div id="economy-content" class="economy-content"></div>
+          <p id="economy-status" class="status" role="status"></p>
+        </section>
+        <p class="muted tiny">FOM — внутренняя виртуальная валюта ZNOTEX, не имеет денежной стоимости.</p>
       </div>
       <footer>© 2026 ZNOTEX PROJECT</footer>
     </section>
