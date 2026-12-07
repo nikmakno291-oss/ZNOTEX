@@ -24,7 +24,25 @@ async function api(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(path, { ...options, headers });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Не удалось выполнить запрос");
+  if (!response.ok) {
+    const detail = data.detail;
+    let message = "Не удалось выполнить запрос";
+    if (typeof detail === "string") {
+      message = detail;
+    } else if (Array.isArray(detail)) {
+      message = detail.map((item) => {
+        const field = Array.isArray(item.loc) ? item.loc.filter((part) => part !== "body").join(".") : "";
+        const reason = item.msg || "Проверь введённые данные";
+        if (reason.includes("String should match pattern")) return "Имя пользователя: только латинские буквы, цифры и _.";
+        if (reason.includes("at least") || reason.includes("min_length")) return field === "password" ? "Пароль должен содержать минимум 8 символов." : "Имя пользователя должно содержать минимум 3 символа.";
+        if (reason.includes("at most") || reason.includes("max_length")) return "Слишком длинное значение.";
+        return field ? field + ": " + reason : reason;
+      }).join(" ");
+    } else if (detail && typeof detail === "object") {
+      message = detail.message || detail.msg || message;
+    }
+    throw new Error(message);
+  }
   return data;
 }
 
